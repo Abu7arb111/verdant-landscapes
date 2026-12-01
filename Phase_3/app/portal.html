@@ -336,7 +336,7 @@ const CUSTOMER_TABS = {
             <div class="stat"><h3>${D.requests.filter(r => r.status !== 'Completed').length}</h3><p>Open requests</p></div>
             <div class="stat"><h3>${pendingQuotes().length}</h3><p>Quotes waiting for you</p></div>
             <div class="stat"><h3>${money(owed)}</h3><p>Balance owed</p></div>
-        </div>` + card('Needs your attention', '', btn('+ New project request', 'btn-primary', 'newRequest()'),
+        </div>` + card('Needs your attention', '', `<div style="display:flex;gap:0.45rem;flex-wrap:wrap;">${btn('📸 AI Photo Estimate', 'btn-go', 'window.SandyAI && window.SandyAI.openPhotoEstimator()')}${btn('📍 Nearby Pros', 'btn-edit', 'window.SandyAI && window.SandyAI.openNearbyFinder()')}${btn('+ New project request', 'btn-primary', 'newRequest()')}</div>`,
             `<div class="todo">${todos.length ? todos.map(([t, b]) => `<div class="todo-item"><div>${t}</div><div>${b}</div></div>`).join('') : '<div class="small">Nothing to do right now.</div>'}</div>`);
     }},
     properties: { label: 'My Properties', render: () => card('My properties', 'The places you want landscaping work done.', btn('+ Add property', 'btn-primary', 'addProperty()'),
@@ -345,9 +345,9 @@ const CUSTOMER_TABS = {
             <td class="actions">${btn('Request work', 'btn-go', call('newRequest', p.property_id))}${btn('Edit', 'btn-edit', call('editProperty', p.property_id))}${btn('Delete', 'btn-danger', call('deleteProperty', p.property_id))}</td></tr>`,
             'You have no properties yet.')) },
     requests: { label: 'Requests & Quotes', badge: () => pendingQuotes().length, render: () =>
-        card('Project requests', 'Each request gets an automatic price estimate. Contractors then send you quotes.', btn('+ New request', 'btn-primary', 'newRequest()'),
+        card('Project requests', 'Each request gets an automatic price estimate. Upload a yard photo or submit text, then contractors send quotes.', `<div style="display:flex;gap:0.45rem;flex-wrap:wrap;">${btn('📸 AI Photo Estimate', 'btn-go', 'window.SandyAI && window.SandyAI.openPhotoEstimator()')}${btn('📍 Nearby Pros', 'btn-edit', 'window.SandyAI && window.SandyAI.openNearbyFinder()')}${btn('+ New request', 'btn-primary', 'newRequest()')}</div>`,
             table(['Project', 'Property', '$Estimate', '$Quotes', 'Status', ''], D.requests, r => `<tr>
-                <td>${esc(r.description)}${r.ideas_generated ? `<div class="small" style="margin-top:4px">💡 ${esc(r.ideas_generated)}</div>` : ''}</td>
+                <td>${r.photo_url ? `<img src="${esc(r.photo_url)}" alt="Yard photo" style="width:54px;height:40px;object-fit:cover;border-radius:6px;float:left;margin-right:8px;border:1px solid #cbd5e1;">` : ''}${esc(r.description)}${r.ideas_generated ? `<div class="small" style="margin-top:4px">💡 ${esc(r.ideas_generated)}</div>` : ''}</td>
                 <td>${esc(r.address)}</td>
                 <td class="num">${money(r.estimated_price)}</td><td class="num">${r.quotes}</td><td>${pill(r.status)}</td>
                 <td class="actions">${r.status === 'Pending' ? btn('Cancel', 'btn-danger', call('cancelRequest', r.request_id)) : ''}</td></tr>`,
@@ -579,5 +579,6 @@ document.title = ROLE === 'customer' ? 'Customer Portal' : 'Contractor Portal';
 try { tab = localStorage.getItem('portalTab_' + ROLE); if (localStorage.getItem('portalShowSql') === '1') toggleSql(); } catch (e) {}
 load();
 </script>
+<script src="/ai_widget.js"></script>
 </body>
 </html>

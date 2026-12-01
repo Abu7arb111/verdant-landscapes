@@ -30,6 +30,9 @@ from html import escape
 from http import cookies
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
+if APP_DIR not in sys.path:
+    sys.path.insert(0, APP_DIR)
+import ai_tools
 
 # MariaDB settings come from environment variables, or from the git-ignored file
 # db_config.local.json next to this script (environment variables win).
@@ -1252,7 +1255,11 @@ Waiting for a database query.</div>
                 </div>
             </div>
         </div>
-        <div class="modal-foot">
+        <div class="modal-foot" style="justify-content: space-between; flex-wrap: wrap;">
+            <div style="display:flex; gap:0.4rem; flex-wrap:wrap;">
+                <button type="button" class="btn btn-next" onclick="window.SandyAI && window.SandyAI.openPhotoEstimator()">📸 AI Photo Estimator</button>
+                <button type="button" class="btn btn-edit" onclick="window.SandyAI && window.SandyAI.openNearbyFinder()">📍 Nearby Pros</button>
+            </div>
             <button class="btn btn-primary" id="authSubmit" onclick="submitAuth()">Log in</button>
         </div>
     </div>
@@ -2120,6 +2127,7 @@ const prettyCol = c => c.split('_').map(w => COL_WORDS[w] || (w.charAt(0).toUppe
 
 window.onload = authInit;
 </script>
+<script src="/ai_widget.js"></script>
 
 </body>
 </html>
@@ -2696,6 +2704,7 @@ def customer_data(uid):
                                    FROM PROPERTY p WHERE p.customer_id = ? ORDER BY p.property_id""", (uid,)),
             "requests": t.all(f"""SELECT r.request_id, r.description, r.status, r.property_id, p.address,
                                          e.ai_id, e.estimated_price, e.ideas_generated,
+                                         (SELECT MAX(ph.file_url) FROM PHOTO ph WHERE ph.request_id = r.request_id) AS photo_url,
                                          (SELECT COUNT(*) FROM CONTRACTOR_QUOTE q JOIN AI_ESTIMATE e3 ON e3.ai_id = q.ai_id
                                           WHERE e3.request_id = r.request_id) AS quotes
                                   FROM PROJECT_REQUEST r
@@ -2841,6 +2850,26 @@ def customer_action(t, uid, action, p):
         t.run("INSERT INTO AI_ESTIMATE (estimated_price, estimated_prop_size, ideas_generated, request_id) VALUES (?, ?, ?, ?)",
               (price, int(prop["sqft"]), ideas, cur.lastrowid))
         return f"Request submitted. Estimated price: ${price:,.2f}. Contractors can now send quotes."
+
+    if action == "create_photo_request":
+        prop = t.one("SELECT property_id, sqft FROM PROPERTY WHERE property_id = ? AND customer_id = ?", (int(p["property_id"]), uid))
+        if not prop:
+            raise BadInput("Choose one of your properties.")
+        desc = clean(p, "description", "Description", 2000)
+        sqft = int(p.get("sqft") or prop["sqft"] or 5000)
+        est = ai_tools.analyze_image_and_estimate(
+            desc, sqft, work_types=p.get("work_types"), image_metrics=p.get("image_metrics")
+        )
+        cur = t.run("INSERT INTO PROJECT_REQUEST (description, status, customer_id, property_id) VALUES (?, 'Pending', ?, ?)",
+                    (desc, uid, prop["property_id"]))
+        req_id = cur.lastrowid
+        file_type, file_url = ai_tools.save_uploaded_photo(p.get("photo_data_url"))
+        if file_type and file_url:
+            t.run("INSERT INTO PHOTO (file_type, file_url, request_id) VALUES (?, ?, ?)",
+                  (file_type, file_url, req_id))
+        t.run("INSERT INTO AI_ESTIMATE (estimated_price, estimated_prop_size, ideas_generated, request_id) VALUES (?, ?, ?, ?)",
+              (est["estimated_price"], est["sqft"], est["ideas_generated"], req_id))
+        return f"AI Photo Request submitted! Estimated price: ${est['estimated_price']:,.2f}. Nearby contractors can now send quotes."
 
     if action == "cancel_request":
         t.run("""DELETE FROM PROJECT_REQUEST WHERE request_id = ? AND customer_id = ? AND status = 'Pending'
@@ -3102,6 +3131,34 @@ class RequestHandler(http.server.BaseHTTPRequestHandler):
     def handle_get(self):
         parsed = urllib.parse.urlparse(self.path)
         query = urllib.parse.parse_qs(parsed.query)
+        if parsed.path == "/ai_widget.js":
+            widget_path = os.path.join(APP_DIR, "ai_widget.js")
+            with open(widget_path, "rb") as f:
+                data = f.read()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/javascript; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        if parsed.path.startswith("/uploads/"):
+            fname = os.path.basename(parsed.path)
+            if not re.match(r"^[A-Za-z0-9_.-]+$", fname):
+                self.send_error(404)
+                return
+            fpath = os.path.join(ai_tools.UPLOAD_DIR, fname)
+            if not os.path.isfile(fpath):
+                self.send_error(404)
+                return
+            ctype = "image/png" if fname.endswith(".png") else ("image/webp" if fname.endswith(".webp") else "image/jpeg")
+            with open(fpath, "rb") as f:
+                data = f.read()
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Cache-Control", "public, max-age=3600")
+            self.end_headers()
+            self.wfile.write(data)
+            return
         if parsed.path == "/api/me":
             s = self.current_session()
             p = profile(s["role"], s["id"]) if s else None
@@ -3183,7 +3240,7 @@ class RequestHandler(http.server.BaseHTTPRequestHandler):
             return
         parsed = urllib.parse.urlparse(self.path)
         length = int(self.headers.get("Content-Length", 0))
-        if length > 1_000_000:
+        if length > 5_000_000:
             self.send_error(413)
             return
         body = self.rfile.read(length).decode("utf-8")
@@ -3219,6 +3276,43 @@ class RequestHandler(http.server.BaseHTTPRequestHandler):
             s = self.require("admin")
             create_admin(payload.get("username"), payload.get("password"), s["id"])
             self.send_json({"status": "success"})
+        elif path == "/api/ai/chat":
+            s = self.current_session()
+            with closing(get_conn()) as conn:
+                res = ai_tools.ai_chat_reply(
+                    conn,
+                    s["role"] if s else None,
+                    s["id"] if s else None,
+                    payload.get("message", ""),
+                    payload.get("context"),
+                )
+            self.send_json({"status": "success", **res})
+        elif path == "/api/ai/photo_estimate":
+            est = ai_tools.analyze_image_and_estimate(
+                payload.get("description", ""),
+                payload.get("sqft", 5000),
+                work_types=payload.get("work_types"),
+                image_metrics=payload.get("image_metrics"),
+            )
+            with closing(get_conn()) as conn:
+                pros = ai_tools.find_nearby_landscapers(
+                    conn,
+                    location=payload.get("location", ""),
+                    work_type=" ".join(est["work_types"]),
+                    description=payload.get("description", ""),
+                    limit=6,
+                )
+            self.send_json({"status": "success", "estimate": est, "nearby_contractors": pros})
+        elif path == "/api/ai/nearby_landscapers":
+            with closing(get_conn()) as conn:
+                pros = ai_tools.find_nearby_landscapers(
+                    conn,
+                    location=payload.get("location", ""),
+                    work_type=payload.get("work_type", ""),
+                    description=payload.get("description", ""),
+                    limit=12,
+                )
+            self.send_json({"status": "success", "contractors": pros})
         elif path.startswith("/api/portal/"):
             s = self.require(("customer", "contractor"))
             self.send_json(portal_action(s["role"], s["id"], path.split("/")[3], payload))
