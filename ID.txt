@@ -1,5 +1,11 @@
 CS 4604 Introduction to Database Systems - Fall 2026
 Virginia Tech
+Class:         Tuesdays & Thursdays, 8:00 AM - 9:15 AM, SURGE 104D
+
+Instructor & Teaching Assistant
+-------------------------------
+Instructor:    Sally Hamouda (Collegiate Professor)   shamouda@vt.edu   Torgerson 1220 C
+TA:            Huayu Liang (CS PhD Student)           huayu98@vt.edu    Torgerson 1070
 
 Team number:   Group 6
 Project name:  Landscaping AI Estimator

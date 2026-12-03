@@ -1,6 +1,9 @@
 # Landscaping AI Estimator
 
-**CS 4604 Introduction to Database Systems, Virginia Tech, Fall 2026 · Group 6**
+**CS 4604 Introduction to Database Systems, Virginia Tech, Fall 2026 · Group 6**  
+**Class:** Tuesdays & Thursdays, 8:00 AM – 9:15 AM · SURGE 104D  
+**Instructor:** Sally Hamouda, Collegiate Professor (`shamouda@vt.edu`) · Office: Torgerson 1220 C  
+**Teaching Assistant:** Huayu Liang, CS PhD Student (`huayu98@vt.edu`) · Office: Torgerson 1070  
 
 Landscaping AI Estimator is a database application that connects homeowners with landscaping contractors. A customer registers a property and describes a project. The system generates an AI price estimate, contractors send quotes, and the accepted quote becomes a job that is invoiced and paid, all in one MariaDB database.
 
